@@ -56,6 +56,9 @@ let orb = { x: 0, y: 0, vx: 0, vy: 0, r: 9, onRamp: -1, goalReached: false };
 
 // Movable Cargo Loads on the balance beam (slide when beam tilts!)
 let cargoLoads = [];
+
+// Moving Solar Penumbra (sweeping shadow band)
+let penumbra = { x: 0, width: 110, speed: 0.0008 };
 const switchbackRamps = [
   // Normalized coordinates relative to center (W * 0.5, H * 0.34), steep zig-zag
   { x1: -190, y1: -120, x2: 140, y2: -55 },  // Steep right-down
@@ -340,6 +343,28 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+function isInPenumbra(worldX) {
+  return Math.abs(worldX - penumbra.x) < penumbra.width * 0.5;
+}
+
+function updatePenumbra(time) {
+  // Sweep smoothly across the observatory stage
+  penumbra.x = W * 0.5 + Math.sin(time * penumbra.speed) * (W * 0.28);
+}
+
+function drawPenumbra() {
+  const halfW = penumbra.width * 0.5;
+  const grad = ctx.createLinearGradient(penumbra.x - halfW, 0, penumbra.x + halfW, 0);
+  grad.addColorStop(0, 'rgba(5, 8, 18, 0)');
+  grad.addColorStop(0.25, 'rgba(10, 12, 28, 0.45)');
+  grad.addColorStop(0.5, 'rgba(4, 6, 16, 0.72)');
+  grad.addColorStop(0.75, 'rgba(10, 12, 28, 0.45)');
+  grad.addColorStop(1, 'rgba(5, 8, 18, 0)');
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(penumbra.x - halfW, 0, penumbra.width, H * 0.8);
+}
+
 function resetCargo() {
   cargoLoads = [
     { id: 'c1', pos: -1.5, vel: 0, mass: 1.5, label: '☉', color: '#ffcf5c' },
@@ -390,8 +415,12 @@ function updateOrbPhysics() {
   const gx = Math.sin(platformAngle) * g;
   const gy = Math.cos(platformAngle) * g;
 
-  orb.vx = (orb.vx + gx) * 0.992;
-  orb.vy = (orb.vy + gy) * 0.992;
+  // Shadow drag when the orb rolls through the moving solar penumbra
+  const orbWorldX = W * 0.5 + Math.cos(platformAngle) * orb.x - Math.sin(platformAngle) * orb.y;
+  const orbDamping = isInPenumbra(orbWorldX) ? 0.96 : 0.992;
+
+  orb.vx = (orb.vx + gx) * orbDamping;
+  orb.vy = (orb.vy + gy) * orbDamping;
   orb.x += orb.vx;
   orb.y += orb.vy;
 
@@ -496,8 +525,11 @@ function updatePhysics() {
   let inertia = 18; // base beam inertia
 
   for (const [slot, w] of placedWeights.entries()) {
-    netTorque += w.mass * slot;
-    inertia += w.mass * slot * slot * 0.4;
+    const slotWorldX = pivot.x + Math.cos(angle) * (slot * slotSpacing);
+    const shadowed = w.charge && isInPenumbra(slotWorldX);
+    const effectiveMass = shadowed ? w.mass * 0.5 : w.mass;
+    netTorque += effectiveMass * slot;
+    inertia += effectiveMass * slot * slot * 0.4;
   }
 
   for (const c of cargoLoads) {
@@ -868,11 +900,13 @@ function drawDraggedWeight() {
 }
 
 function loop(time) {
+  updatePenumbra(time);
   updatePhysics();
   drawObservatoryBackground(time * 0.05);
   drawObservatoryProps();
   drawSwitchbacksAndOrb();
   drawInclinometerAndBeam();
+  drawPenumbra();
   drawDraggedWeight();
   requestAnimationFrame(loop);
 }
