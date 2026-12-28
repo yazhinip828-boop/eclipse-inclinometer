@@ -19,6 +19,10 @@ const btnNext = document.getElementById('btn-next-level');
 const btnReset = document.getElementById('btn-reset');
 const btnMute = document.getElementById('btn-mute');
 const btnContinue = document.getElementById('btn-next-continue');
+const platformSlider = document.getElementById('platform-slider');
+const btnTiltLeft = document.getElementById('btn-tilt-left');
+const btnTiltRight = document.getElementById('btn-tilt-right');
+const platformAngleReadout = document.getElementById('platform-angle-readout');
 
 // Game State
 let currentLevelIdx = 0;
@@ -27,6 +31,8 @@ let level = LEVELS[0];
 // Physics State
 let angle = 0; // radians
 let angularVel = 0;
+let platformAngleDeg = 0; // controllable platform angle (-15 to +15 deg)
+let platformAngle = 0; // radians
 const MAX_ANGLE = (24 * Math.PI) / 180;
 const GRAVITY = 0.0022;
 const DAMPING = 0.92;
@@ -90,6 +96,7 @@ function loadLevel(idx) {
   levelCleared = false;
   angle = 0.12; // slight initial nudge so player sees it settle
   angularVel = 0;
+  setPlatformAngle(0);
 
   for (const fw of level.fixedWeights) {
     placedWeights.set(fw.slot, { ...fw, fixed: true });
@@ -256,6 +263,38 @@ btnMute.addEventListener('click', () => {
 });
 btnContinue.addEventListener('click', () => loadLevel(currentLevelIdx + 1));
 
+function setPlatformAngle(deg) {
+  platformAngleDeg = Math.max(-15, Math.min(15, deg));
+  platformAngle = (platformAngleDeg * Math.PI) / 180;
+  platformSlider.value = platformAngleDeg;
+  platformAngleReadout.textContent = `${platformAngleDeg >= 0 ? '+' : ''}${platformAngleDeg.toFixed(1)}°`;
+}
+
+platformSlider.addEventListener('input', (e) => {
+  sound.ensureContext();
+  setPlatformAngle(parseFloat(e.target.value));
+});
+
+btnTiltLeft.addEventListener('click', () => {
+  sound.ensureContext();
+  sound.playPropClick();
+  setPlatformAngle(platformAngleDeg - 1);
+});
+
+btnTiltRight.addEventListener('click', () => {
+  sound.ensureContext();
+  sound.playPropClick();
+  setPlatformAngle(platformAngleDeg + 1);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+    setPlatformAngle(platformAngleDeg - 0.5);
+  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    setPlatformAngle(platformAngleDeg + 0.5);
+  }
+});
+
 // Physics Update
 function updatePhysics() {
   let netTorque = 0;
@@ -266,8 +305,9 @@ function updatePhysics() {
     inertia += w.mass * slot * slot * 0.4;
   }
 
-  // Slight restorative spring from the inclinometer pivot
-  const angularAccel = (netTorque * GRAVITY) / (inertia * 0.08) - angle * 0.0018;
+  // Restorative spring from the inclinometer pivot toward the controllable platform angle
+  const relativeAngle = angle - platformAngle;
+  const angularAccel = (netTorque * GRAVITY) / (inertia * 0.08) - relativeAngle * 0.0022;
   angularVel = (angularVel + angularAccel) * DAMPING;
   angle += angularVel;
 
@@ -279,10 +319,10 @@ function updatePhysics() {
     angularVel *= -0.35;
   }
 
-  const angleDeg = (angle * 180) / Math.PI;
-  tiltValueEl.textContent = `${angleDeg >= 0 ? '+' : ''}${angleDeg.toFixed(1)}°`;
+  const relativeDeg = (relativeAngle * 180) / Math.PI;
+  tiltValueEl.textContent = `${relativeDeg >= 0 ? '+' : ''}${relativeDeg.toFixed(1)}°`;
 
-  const isBalanced = Math.abs(angleDeg) <= level.toleranceDeg && Math.abs(angularVel) < 0.012;
+  const isBalanced = Math.abs(relativeDeg) <= level.toleranceDeg && Math.abs(angularVel) < 0.012;
   tiltValueEl.classList.toggle('balanced', isBalanced);
 
   if (!levelCleared) {
@@ -295,7 +335,7 @@ function updatePhysics() {
       if (alignProgress >= 1) {
         levelCleared = true;
         sound.playVictory();
-        statTiltEl.textContent = `${Math.abs(angleDeg).toFixed(1)}°`;
+        statTiltEl.textContent = `${Math.abs(relativeDeg).toFixed(1)}°`;
         statWeightsEl.textContent = `${getUsedWeightIds().size}`;
         victoryOverlay.classList.remove('hidden');
       }
@@ -457,20 +497,35 @@ function drawInclinometerAndBeam() {
   ctx.fill();
   ctx.stroke();
 
-  // Engraved Inclinometer Arc
+  // Engraved Inclinometer Arc (rotates with controllable platformAngle)
   const arcR = 90;
-  ctx.strokeStyle = 'rgba(212, 168, 83, 0.35)';
+  ctx.save();
+  ctx.translate(pivot.x, pivot.y);
+  ctx.rotate(platformAngle);
+
+  // Tilting platform collar
+  ctx.fillStyle = '#24304a';
+  ctx.strokeStyle = '#d4a853';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(pivot.x, pivot.y, arcR, -Math.PI * 0.7, -Math.PI * 0.3);
+  ctx.roundRect(-42, 6, 84, 10, 4);
+  ctx.fill();
   ctx.stroke();
 
-  // Target 0° tick
-  ctx.strokeStyle = '#5ce1e6';
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.45)';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(pivot.x, pivot.y - arcR - 6);
-  ctx.lineTo(pivot.x, pivot.y - arcR + 6);
+  ctx.arc(0, 0, arcR, -Math.PI * 0.7, -Math.PI * 0.3);
   ctx.stroke();
+
+  // Target 0° tick on the platform's inclinometer arc
+  ctx.strokeStyle = '#5ce1e6';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -arcR - 7);
+  ctx.lineTo(0, -arcR + 7);
+  ctx.stroke();
+  ctx.restore();
 
   // Beam
   const minSlot = Math.min(...level.slots);

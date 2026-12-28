@@ -58,11 +58,28 @@
     </main>
 
     <footer class="tray-bar">
-      <div class="tray-label">
-        <span>BRASS WEIGHTS</span>
-        <small>Drag or click to place • Click placed weight to remove</small>
+      <div class="inclinometer-control">
+        <div class="tray-label">
+          <span>PLATFORM INCLINOMETER</span>
+          <small>Adjust platform angle (← / → or slider)</small>
+        </div>
+        <div class="dial-controls">
+          <button id="btn-tilt-left" class="icon-btn" title="Tilt Platform Left (-1°)" aria-label="Tilt Platform Left">◀</button>
+          <input id="platform-slider" type="range" min="-15" max="15" step="0.5" value="0" aria-label="Platform Angle" />
+          <button id="btn-tilt-right" class="icon-btn" title="Tilt Platform Right (+1°)" aria-label="Tilt Platform Right">▶</button>
+          <span id="platform-angle-readout" class="platform-readout">0.0°</span>
+        </div>
       </div>
-      <div id="weight-tray" class="weight-tray"></div>
+
+      <div class="tray-divider"></div>
+
+      <div class="tray-group">
+        <div class="tray-label">
+          <span>BRASS WEIGHTS</span>
+          <small>Drag or click to place • Click placed weight to remove</small>
+        </div>
+        <div id="weight-tray" class="weight-tray"></div>
+      </div>
     </footer>
   </div>
 

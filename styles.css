@@ -289,8 +289,43 @@ body {
   padding: 10px 24px;
   background: var(--bg-panel);
   border-top: 1px solid var(--border-brass);
-  gap: 16px;
+  gap: 18px;
+  flex-wrap: wrap;
   z-index: 10;
+}
+
+.inclinometer-control, .tray-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tray-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--border-brass);
+}
+
+.dial-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#platform-slider {
+  width: 130px;
+  accent-color: var(--brass-bright);
+  cursor: pointer;
+}
+
+.platform-readout {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--brass-bright);
+  min-width: 52px;
+  text-align: right;
 }
 
 .tray-label {
