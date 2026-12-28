@@ -51,6 +51,17 @@ let alignProgress = 0; // 0 to 1
 let levelCleared = false;
 let lastAlignTick = 0;
 
+// Steep Switchback Path & Rolling Orb State
+let orb = { x: 0, y: 0, vx: 0, vy: 0, r: 9, onRamp: -1, goalReached: false };
+const switchbackRamps = [
+  // Normalized coordinates relative to center (W * 0.5, H * 0.34), steep zig-zag
+  { x1: -190, y1: -120, x2: 140, y2: -55 },  // Steep right-down
+  { x1: 160, y1: -20, x2: -150, y2: 50 },   // Steep left-down
+  { x1: -170, y1: 85, x2: 145, y2: 160 },   // Steep right-down
+  { x1: 165, y1: 195, x2: -40, y2: 245 }    // Final steep left-down to cup
+];
+const switchbackGoal = { x: -55, y: 245, r: 16 };
+
 // Observatory interactive environment state
 const stars = Array.from({ length: 110 }, () => ({
   x: Math.random(),
@@ -97,6 +108,7 @@ function loadLevel(idx) {
   angle = 0.12; // slight initial nudge so player sees it settle
   angularVel = 0;
   setPlatformAngle(0);
+  resetOrb();
 
   for (const fw of level.fixedWeights) {
     placedWeights.set(fw.slot, { ...fw, fixed: true });
@@ -295,6 +307,122 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+function resetOrb() {
+  orb.x = switchbackRamps[0].x1 + 16;
+  orb.y = switchbackRamps[0].y1 - 14;
+  orb.vx = 0;
+  orb.vy = 0;
+  orb.goalReached = false;
+}
+
+function updateOrbPhysics() {
+  if (orb.goalReached) return;
+
+  // Gravity rotated into the tilted platform's local frame
+  const g = 0.24;
+  const gx = Math.sin(platformAngle) * g;
+  const gy = Math.cos(platformAngle) * g;
+
+  orb.vx = (orb.vx + gx) * 0.992;
+  orb.vy = (orb.vy + gy) * 0.992;
+  orb.x += orb.vx;
+  orb.y += orb.vy;
+
+  // Collide with each steep switchback ramp
+  for (const ramp of switchbackRamps) {
+    const dx = ramp.x2 - ramp.x1;
+    const dy = ramp.y2 - ramp.y1;
+    const lenSq = dx * dx + dy * dy;
+    const t = Math.max(0, Math.min(1, ((orb.x - ramp.x1) * dx + (orb.y - ramp.y1) * dy) / lenSq));
+    const closestX = ramp.x1 + t * dx;
+    const closestY = ramp.y1 + t * dy;
+
+    const distX = orb.x - closestX;
+    const distY = orb.y - closestY;
+    const dist = Math.hypot(distX, distY);
+
+    if (dist < orb.r + 4 && dist > 0.001) {
+      const nx = distX / dist;
+      const ny = distY / dist;
+      orb.x = closestX + nx * (orb.r + 4);
+      orb.y = closestY + ny * (orb.r + 4);
+
+      const dot = orb.vx * nx + orb.vy * ny;
+      if (dot < 0) {
+        orb.vx -= 1.25 * dot * nx;
+        orb.vy -= 1.25 * dot * ny;
+        // Rolling friction along the steep ramp
+        orb.vx *= 0.985;
+        orb.vy *= 0.985;
+      }
+    }
+  }
+
+  // Check goal cup
+  if (Math.hypot(orb.x - switchbackGoal.x, orb.y - switchbackGoal.y) < switchbackGoal.r) {
+    orb.goalReached = true;
+    orb.vx = 0;
+    orb.vy = 0;
+    sound.playVictory();
+  }
+
+  // Reset if orb falls off the steep switchbacks
+  if (orb.y > 310 || Math.abs(orb.x) > 280) {
+    sound.playRemove();
+    resetOrb();
+  }
+}
+
+function drawSwitchbacksAndOrb() {
+  const cx = W * 0.5;
+  const cy = H * 0.34;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(platformAngle);
+
+  // Draw steep switchback ramps
+  for (let i = 0; i < switchbackRamps.length; i++) {
+    const r = switchbackRamps[i];
+    ctx.strokeStyle = '#d4a853';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(r.x1, r.y1);
+    ctx.lineTo(r.x2, r.y2);
+    ctx.stroke();
+
+    // Subtle glowing edge
+    ctx.strokeStyle = 'rgba(92, 225, 230, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x1, r.y1 - 3);
+    ctx.lineTo(r.x2, r.y2 - 3);
+    ctx.stroke();
+  }
+
+  // Draw Totality Goal Cup
+  ctx.fillStyle = orb.goalReached ? 'rgba(255, 207, 92, 0.35)' : 'rgba(92, 225, 230, 0.15)';
+  ctx.strokeStyle = orb.goalReached ? '#ffcf5c' : '#5ce1e6';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(switchbackGoal.x, switchbackGoal.y, switchbackGoal.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Draw Rolling Brass Orb
+  const orbGrad = ctx.createRadialGradient(orb.x - 3, orb.y - 3, 2, orb.x, orb.y, orb.r);
+  orbGrad.addColorStop(0, '#fff4cc');
+  orbGrad.addColorStop(0.5, '#f2cf7e');
+  orbGrad.addColorStop(1, '#7c5c22');
+  ctx.fillStyle = orbGrad;
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 // Physics Update
 function updatePhysics() {
   let netTorque = 0;
@@ -346,6 +474,7 @@ function updatePhysics() {
 
   astrolabeAngle += astrolabeSpeed;
   if (telescopePulse > 0) telescopePulse = Math.max(0, telescopePulse - 0.02);
+  updateOrbPhysics();
 }
 
 // Rendering
@@ -637,6 +766,7 @@ function loop(time) {
   updatePhysics();
   drawObservatoryBackground(time * 0.05);
   drawObservatoryProps();
+  drawSwitchbacksAndOrb();
   drawInclinometerAndBeam();
   drawDraggedWeight();
   requestAnimationFrame(loop);
