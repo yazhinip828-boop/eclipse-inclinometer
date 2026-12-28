@@ -69,6 +69,13 @@ const switches = [
   { id: 'shield', label: 'SHIELD', active: false, color: '#ffcf5c' },
   { id: 'gate', label: 'GATE', active: false, color: '#b8a5ff' }
 ];
+
+// Challenging Obstacles on the switchback paths
+const pendulums = [
+  { pivotX: -20, pivotY: -45, len: 55, phase: 0, speed: 0.0024, angle: 0 },
+  { pivotX: 10, pivotY: 95, len: 55, phase: Math.PI, speed: 0.0028, angle: 0 }
+];
+let solarBarrierActive = false;
 const switchbackRamps = [
   // Normalized coordinates relative to center (W * 0.5, H * 0.34), steep zig-zag
   { x1: -190, y1: -120, x2: 140, y2: -55 },  // Steep right-down
@@ -474,6 +481,24 @@ function updateOrbPhysics() {
     orb.vx *= -0.4;
   }
 
+  // Collide with oscillating pendulum obstacles
+  for (const p of pendulums) {
+    const bobX = p.pivotX + Math.sin(p.angle) * p.len;
+    const bobY = p.pivotY + Math.cos(p.angle) * p.len;
+    if (Math.hypot(orb.x - bobX, orb.y - bobY) < orb.r + 10) {
+      sound.playRemove();
+      resetOrb();
+      return;
+    }
+  }
+
+  // Pulsing Solar Barrier on lower switchback (blocked if SHIELD switch is active)
+  if (solarBarrierActive && !switches[1].active && Math.abs(orb.x - 40) < 12 && orb.y > 165 && orb.y < 235) {
+    sound.playRemove();
+    resetOrb();
+    return;
+  }
+
   // Shadow drag when the orb rolls through the moving solar penumbra
   const orbWorldX = W * 0.5 + Math.cos(platformAngle) * orb.x - Math.sin(platformAngle) * orb.y;
   const orbDamping = !switches[1].active && isInPenumbra(orbWorldX) ? 0.96 : 0.992;
@@ -574,6 +599,37 @@ function drawSwitchbacksAndOrb() {
   ctx.beginPath();
   ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
   ctx.fill();
+
+  // Draw Oscillating Pendulum Obstacles
+  for (const p of pendulums) {
+    const bobX = p.pivotX + Math.sin(p.angle) * p.len;
+    const bobY = p.pivotY + Math.cos(p.angle) * p.len;
+
+    ctx.strokeStyle = 'rgba(212, 168, 83, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.pivotX, p.pivotY);
+    ctx.lineTo(bobX, bobY);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ff5e5b';
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(bobX, bobY, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Draw Pulsing Solar Barrier on lower switchback
+  if (!switches[1].active) {
+    ctx.strokeStyle = solarBarrierActive ? 'rgba(255, 94, 91, 0.9)' : 'rgba(255, 94, 91, 0.2)';
+    ctx.lineWidth = solarBarrierActive ? 4 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(40, 165);
+    ctx.lineTo(40, 235);
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
@@ -990,6 +1046,11 @@ function drawSwitches() {
 }
 
 function loop(time) {
+  for (const p of pendulums) {
+    p.angle = Math.sin(time * p.speed + p.phase) * 0.75;
+  }
+  solarBarrierActive = Math.sin(time * 0.0022) > 0.2;
+
   updatePenumbra(time);
   updatePhysics();
   drawObservatoryBackground(time * 0.05);
