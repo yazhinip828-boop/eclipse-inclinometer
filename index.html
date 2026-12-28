@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eclipse Inclinometer — 2D Balance Observatory</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="hud-top">
+      <div class="brand">
+        <span class="brand-icon">☉</span>
+        <div>
+          <h1>Eclipse Inclinometer</h1>
+          <p class="subtitle">Observatory Balance Puzzles</p>
+        </div>
+      </div>
+
+      <div class="level-info">
+        <button id="btn-prev-level" class="icon-btn" title="Previous Level" aria-label="Previous Level">◀</button>
+        <div class="level-badge">
+          <span id="level-number">LEVEL 1 / 6</span>
+          <span id="level-title">First Light</span>
+        </div>
+        <button id="btn-next-level" class="icon-btn" title="Next Level" aria-label="Next Level">▶</button>
+      </div>
+
+      <div class="hud-actions">
+        <div class="tilt-readout" title="Current Beam Angle">
+          <span class="readout-label">TILT</span>
+          <span id="tilt-value">0.0°</span>
+        </div>
+        <button id="btn-reset" class="action-btn" title="Reset Weights">↺ Reset</button>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+      </div>
+    </header>
+
+    <main class="observatory-stage">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="hint-banner" class="hint-banner">
+        Drag brass weights onto the beam slots to achieve <strong>0.0°</strong> eclipse alignment.
+      </div>
+
+      <div id="victory-overlay" class="overlay hidden">
+        <div class="overlay-card">
+          <div class="eclipse-emblem">🌑</div>
+          <h2 id="victory-title">Totality Achieved!</h2>
+          <p id="victory-desc">The observatory dome aligned with the eclipse.</p>
+          <div class="overlay-stats">
+            <div><span>Final Tilt</span><strong id="stat-tilt">0.0°</strong></div>
+            <div><span>Weights Used</span><strong id="stat-weights">2</strong></div>
+          </div>
+          <button id="btn-next-continue" class="primary-btn">Next Alignment ▶</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="tray-bar">
+      <div class="tray-label">
+        <span>BRASS WEIGHTS</span>
+        <small>Drag or click to place • Click placed weight to remove</small>
+      </div>
+      <div id="weight-tray" class="weight-tray"></div>
+    </footer>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>

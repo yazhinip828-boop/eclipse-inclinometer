@@ -1,0 +1,592 @@
+import { LEVELS } from './levels.js';
+import { sound } from './audio.js';
+
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+
+// UI Elements
+const levelNumberEl = document.getElementById('level-number');
+const levelTitleEl = document.getElementById('level-title');
+const tiltValueEl = document.getElementById('tilt-value');
+const hintBannerEl = document.getElementById('hint-banner');
+const weightTrayEl = document.getElementById('weight-tray');
+const victoryOverlay = document.getElementById('victory-overlay');
+const statTiltEl = document.getElementById('stat-tilt');
+const statWeightsEl = document.getElementById('stat-weights');
+
+const btnPrev = document.getElementById('btn-prev-level');
+const btnNext = document.getElementById('btn-next-level');
+const btnReset = document.getElementById('btn-reset');
+const btnMute = document.getElementById('btn-mute');
+const btnContinue = document.getElementById('btn-next-continue');
+
+// Game State
+let currentLevelIdx = 0;
+let level = LEVELS[0];
+
+// Physics State
+let angle = 0; // radians
+let angularVel = 0;
+const MAX_ANGLE = (24 * Math.PI) / 180;
+const GRAVITY = 0.0022;
+const DAMPING = 0.92;
+
+// Placed weights: Map<slotNumber, { id, mass, label, fixed }>
+let placedWeights = new Map();
+let selectedWeightId = null;
+
+// Dragging state
+let draggingWeight = null; // { id, mass, label }
+let pointerPos = { x: 0, y: 0 };
+let hoveredSlot = null;
+
+// Alignment / Victory state
+let alignProgress = 0; // 0 to 1
+let levelCleared = false;
+let lastAlignTick = 0;
+
+// Observatory interactive environment state
+const stars = Array.from({ length: 110 }, () => ({
+  x: Math.random(),
+  y: Math.random() * 0.72,
+  r: 0.6 + Math.random() * 1.6,
+  phase: Math.random() * Math.PI * 2,
+  speed: 0.015 + Math.random() * 0.03
+}));
+
+let telescopeActive = false;
+let telescopePulse = 0;
+let astrolabeAngle = 0;
+let astrolabeSpeed = 0.006;
+
+// Layout metrics (updated on resize)
+let W = 0;
+let H = 0;
+let pivot = { x: 0, y: 0 };
+let slotSpacing = 62;
+
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  W = rect.width;
+  H = rect.height;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  pivot.x = W * 0.5;
+  pivot.y = H * 0.64;
+  slotSpacing = Math.min(68, Math.max(40, (W * 0.68) / 9));
+}
+
+window.addEventListener('resize', resize);
+
+function loadLevel(idx) {
+  currentLevelIdx = (idx + LEVELS.length) % LEVELS.length;
+  level = LEVELS[currentLevelIdx];
+  placedWeights.clear();
+  selectedWeightId = null;
+  alignProgress = 0;
+  levelCleared = false;
+  angle = 0.12; // slight initial nudge so player sees it settle
+  angularVel = 0;
+
+  for (const fw of level.fixedWeights) {
+    placedWeights.set(fw.slot, { ...fw, fixed: true });
+  }
+
+  levelNumberEl.textContent = `LEVEL ${currentLevelIdx + 1} / ${LEVELS.length}`;
+  levelTitleEl.textContent = level.title;
+  hintBannerEl.innerHTML = level.hint;
+  victoryOverlay.classList.add('hidden');
+
+  renderTray();
+}
+
+function getUsedWeightIds() {
+  const used = new Set();
+  for (const w of placedWeights.values()) {
+    if (!w.fixed && w.id) used.add(w.id);
+  }
+  return used;
+}
+
+function renderTray() {
+  const used = getUsedWeightIds();
+  weightTrayEl.innerHTML = '';
+
+  for (const w of level.availableWeights) {
+    if (used.has(w.id)) continue;
+
+    const chip = document.createElement('div');
+    chip.className = 'weight-chip' + (selectedWeightId === w.id ? ' selected' : '');
+    chip.innerHTML = `<span class="mass-dot"></span><span>${w.label}</span>`;
+
+    chip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sound.ensureContext();
+      selectedWeightId = w.id;
+      draggingWeight = { ...w };
+      pointerPos = { x: e.clientX, y: e.clientY };
+      renderTray();
+    });
+
+    weightTrayEl.appendChild(chip);
+  }
+
+  if (weightTrayEl.children.length === 0) {
+    const emptyMsg = document.createElement('span');
+    emptyMsg.style.color = 'var(--text-muted)';
+    emptyMsg.style.fontSize = '0.82rem';
+    emptyMsg.textContent = 'All weights placed on beam';
+    weightTrayEl.appendChild(emptyMsg);
+  }
+}
+
+// Convert slot index to canvas coordinates
+function getSlotWorldPos(slot) {
+  const dist = slot * slotSpacing;
+  return {
+    x: pivot.x + Math.cos(angle) * dist,
+    y: pivot.y + Math.sin(angle) * dist
+  };
+}
+
+function findNearestSlot(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
+
+  let bestSlot = null;
+  let bestDist = 36;
+
+  for (const s of level.slots) {
+    const pos = getSlotWorldPos(s);
+    const d = Math.hypot(mx - pos.x, my - pos.y);
+    if (d < bestDist) {
+      bestDist = d;
+      bestSlot = s;
+    }
+  }
+  return bestSlot;
+}
+
+// Global pointer handlers for drag-and-drop from tray to canvas
+window.addEventListener('pointermove', (e) => {
+  pointerPos = { x: e.clientX, y: e.clientY };
+  if (draggingWeight) {
+    hoveredSlot = findNearestSlot(e.clientX, e.clientY);
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (!draggingWeight) return;
+
+  const slot = findNearestSlot(e.clientX, e.clientY);
+  if (slot !== null && !placedWeights.has(slot)) {
+    placedWeights.set(slot, { ...draggingWeight, fixed: false });
+    selectedWeightId = null;
+    sound.playPlace();
+    renderTray();
+  }
+
+  draggingWeight = null;
+  hoveredSlot = null;
+});
+
+canvas.addEventListener('click', (e) => {
+  if (levelCleared) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  // Check interactive observatory props first
+  const teleX = W * 0.14;
+  const teleY = H * 0.72;
+  if (Math.hypot(mx - teleX, my - teleY) < 55) {
+    telescopeActive = !telescopeActive;
+    telescopePulse = 1;
+    sound.playPropClick();
+    return;
+  }
+
+  const astroX = W * 0.86;
+  const astroY = H * 0.7;
+  if (Math.hypot(mx - astroX, my - astroY) < 50) {
+    astrolabeSpeed = astrolabeSpeed > 0.02 ? 0.006 : 0.045;
+    sound.playPropClick();
+    return;
+  }
+
+  // Check beam slots
+  const slot = findNearestSlot(e.clientX, e.clientY);
+  if (slot === null) return;
+
+  const existing = placedWeights.get(slot);
+  if (existing) {
+    if (!existing.fixed) {
+      placedWeights.delete(slot);
+      sound.playRemove();
+      renderTray();
+    }
+    return;
+  }
+
+  if (selectedWeightId) {
+    const w = level.availableWeights.find((item) => item.id === selectedWeightId);
+    if (w) {
+      placedWeights.set(slot, { ...w, fixed: false });
+      selectedWeightId = null;
+      sound.playPlace();
+      renderTray();
+    }
+  }
+});
+
+// HUD Controls
+btnPrev.addEventListener('click', () => loadLevel(currentLevelIdx - 1));
+btnNext.addEventListener('click', () => loadLevel(currentLevelIdx + 1));
+btnReset.addEventListener('click', () => {
+  sound.playRemove();
+  loadLevel(currentLevelIdx);
+});
+btnMute.addEventListener('click', () => {
+  const muted = sound.toggleMute();
+  btnMute.textContent = muted ? '🔇' : '🔊';
+});
+btnContinue.addEventListener('click', () => loadLevel(currentLevelIdx + 1));
+
+// Physics Update
+function updatePhysics() {
+  let netTorque = 0;
+  let inertia = 18; // base beam inertia
+
+  for (const [slot, w] of placedWeights.entries()) {
+    netTorque += w.mass * slot;
+    inertia += w.mass * slot * slot * 0.4;
+  }
+
+  // Slight restorative spring from the inclinometer pivot
+  const angularAccel = (netTorque * GRAVITY) / (inertia * 0.08) - angle * 0.0018;
+  angularVel = (angularVel + angularAccel) * DAMPING;
+  angle += angularVel;
+
+  if (angle > MAX_ANGLE) {
+    angle = MAX_ANGLE;
+    angularVel *= -0.35;
+  } else if (angle < -MAX_ANGLE) {
+    angle = -MAX_ANGLE;
+    angularVel *= -0.35;
+  }
+
+  const angleDeg = (angle * 180) / Math.PI;
+  tiltValueEl.textContent = `${angleDeg >= 0 ? '+' : ''}${angleDeg.toFixed(1)}°`;
+
+  const isBalanced = Math.abs(angleDeg) <= level.toleranceDeg && Math.abs(angularVel) < 0.012;
+  tiltValueEl.classList.toggle('balanced', isBalanced);
+
+  if (!levelCleared) {
+    if (isBalanced) {
+      alignProgress = Math.min(1, alignProgress + 0.014);
+      if (performance.now() - lastAlignTick > 260) {
+        sound.playAlignTick(alignProgress);
+        lastAlignTick = performance.now();
+      }
+      if (alignProgress >= 1) {
+        levelCleared = true;
+        sound.playVictory();
+        statTiltEl.textContent = `${Math.abs(angleDeg).toFixed(1)}°`;
+        statWeightsEl.textContent = `${getUsedWeightIds().size}`;
+        victoryOverlay.classList.remove('hidden');
+      }
+    } else {
+      alignProgress = Math.max(0, alignProgress - 0.03);
+    }
+  }
+
+  astrolabeAngle += astrolabeSpeed;
+  if (telescopePulse > 0) telescopePulse = Math.max(0, telescopePulse - 0.02);
+}
+
+// Rendering
+function drawObservatoryBackground(time) {
+  // Deep night sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+  skyGrad.addColorStop(0, '#050811');
+  skyGrad.addColorStop(0.65, '#0b1326');
+  skyGrad.addColorStop(1, '#121b30');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Twinkling stars
+  for (const s of stars) {
+    const alpha = 0.35 + 0.65 * Math.sin(time * s.speed + s.phase);
+    ctx.fillStyle = `rgba(225, 238, 255, ${alpha.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Live Eclipse in the upper sky (aligns as angle approaches 0)
+  const sunX = W * 0.5;
+  const sunY = H * 0.22;
+  const sunR = Math.min(44, W * 0.06);
+  const moonOffset = (angle / MAX_ANGLE) * 75;
+  const totality = Math.max(0, 1 - Math.abs(angle) / 0.08);
+
+  // Corona glow
+  if (totality > 0.1) {
+    const corona = ctx.createRadialGradient(sunX, sunY, sunR * 0.8, sunX, sunY, sunR * (2.2 + totality));
+    corona.addColorStop(0, `rgba(255, 207, 92, ${0.45 * totality})`);
+    corona.addColorStop(1, 'rgba(255, 207, 92, 0)');
+    ctx.fillStyle = corona;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sun disc
+  ctx.fillStyle = '#ffcf5c';
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Moon disc
+  ctx.fillStyle = '#070b14';
+  ctx.beginPath();
+  ctx.arc(sunX + moonOffset, sunY, sunR * 0.96, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Alignment progress ring around eclipse
+  if (alignProgress > 0) {
+    ctx.strokeStyle = '#5ce1e6';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR + 12, -Math.PI / 2, -Math.PI / 2 + alignProgress * Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Observatory Dome Silhouette
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.18)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.82, Math.min(W * 0.46, H * 0.72), Math.PI, 0);
+  ctx.stroke();
+
+  // Observatory Floor
+  ctx.fillStyle = '#090e1a';
+  ctx.fillRect(0, H * 0.8, W, H * 0.2);
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.3)';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.8);
+  ctx.lineTo(W, H * 0.8);
+  ctx.stroke();
+}
+
+function drawObservatoryProps() {
+  // Left: Interactive Brass Telescope
+  const tx = W * 0.14;
+  const ty = H * 0.72;
+  ctx.save();
+  ctx.translate(tx, ty);
+
+  // Tripod
+  ctx.strokeStyle = '#7c5c22';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-18, 42);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(18, 42);
+  ctx.stroke();
+
+  // Tube
+  ctx.rotate(-0.55);
+  ctx.fillStyle = telescopeActive ? '#f2cf7e' : '#b88b3a';
+  ctx.fillRect(-24, -6, 54, 12);
+  ctx.fillStyle = '#5ce1e6';
+  ctx.fillRect(28, -7, 4, 14);
+
+  if (telescopeActive) {
+    ctx.strokeStyle = `rgba(92, 225, 230, ${0.25 + telescopePulse * 0.4})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(32, 0);
+    ctx.lineTo(140, -28);
+    ctx.moveTo(32, 0);
+    ctx.lineTo(140, 28);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Right: Interactive Spinning Astrolabe
+  const ax = W * 0.86;
+  const ay = H * 0.7;
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.65)';
+  ctx.lineWidth = 2;
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 28, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.rotate(astrolabeAngle);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.rotate(Math.PI / 2);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawInclinometerAndBeam() {
+  // Pedestal
+  ctx.fillStyle = '#1a2336';
+  ctx.strokeStyle = '#d4a853';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(pivot.x - 28, H * 0.8);
+  ctx.lineTo(pivot.x - 10, pivot.y);
+  ctx.lineTo(pivot.x + 10, pivot.y);
+  ctx.lineTo(pivot.x + 28, H * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Engraved Inclinometer Arc
+  const arcR = 90;
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(pivot.x, pivot.y, arcR, -Math.PI * 0.7, -Math.PI * 0.3);
+  ctx.stroke();
+
+  // Target 0° tick
+  ctx.strokeStyle = '#5ce1e6';
+  ctx.beginPath();
+  ctx.moveTo(pivot.x, pivot.y - arcR - 6);
+  ctx.lineTo(pivot.x, pivot.y - arcR + 6);
+  ctx.stroke();
+
+  // Beam
+  const minSlot = Math.min(...level.slots);
+  const maxSlot = Math.max(...level.slots);
+  const leftLen = Math.abs(minSlot) * slotSpacing + 32;
+  const rightLen = Math.abs(maxSlot) * slotSpacing + 32;
+
+  ctx.save();
+  ctx.translate(pivot.x, pivot.y);
+  ctx.rotate(angle);
+
+  // Brass beam bar
+  const beamGrad = ctx.createLinearGradient(0, -8, 0, 8);
+  beamGrad.addColorStop(0, '#f2cf7e');
+  beamGrad.addColorStop(0.5, '#d4a853');
+  beamGrad.addColorStop(1, '#7c5c22');
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.roundRect(-leftLen, -7, leftLen + rightLen, 14, 7);
+  ctx.fill();
+
+  // Needle pointing up
+  ctx.strokeStyle = '#5ce1e6';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -arcR + 8);
+  ctx.stroke();
+
+  // Slots & Weights
+  for (const s of level.slots) {
+    const sx = s * slotSpacing;
+    const isHovered = hoveredSlot === s;
+
+    // Slot notch
+    ctx.fillStyle = isHovered ? '#5ce1e6' : '#0b101d';
+    ctx.strokeStyle = isHovered ? '#5ce1e6' : '#f2cf7e';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(sx, 0, isHovered ? 7 : 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Distance label
+    ctx.fillStyle = 'rgba(232, 238, 247, 0.7)';
+    ctx.font = '11px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(Math.abs(s).toString(), sx, 22);
+
+    // Placed weight
+    const w = placedWeights.get(s);
+    if (w) {
+      const r = 13 + w.mass * 2.2;
+      ctx.fillStyle = w.fixed ? '#6d4aff' : '#d4a853';
+      ctx.strokeStyle = w.fixed ? '#b8a5ff' : '#fff0c2';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, -r - 6, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#070b14';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(w.label, sx, -r - 6);
+    }
+  }
+
+  ctx.restore();
+
+  // Center Pivot Cap
+  ctx.fillStyle = '#f2cf7e';
+  ctx.beginPath();
+  ctx.arc(pivot.x, pivot.y, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0b101d';
+  ctx.beginPath();
+  ctx.arc(pivot.x, pivot.y, 4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawDraggedWeight() {
+  if (!draggingWeight) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = pointerPos.x - rect.left;
+  const my = pointerPos.y - rect.top;
+
+  const r = 13 + draggingWeight.mass * 2.2;
+  ctx.save();
+  ctx.globalAlpha = 0.88;
+  ctx.fillStyle = '#f2cf7e';
+  ctx.strokeStyle = '#5ce1e6';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(mx, my, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#070b14';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(draggingWeight.label, mx, my);
+  ctx.restore();
+}
+
+function loop(time) {
+  updatePhysics();
+  drawObservatoryBackground(time * 0.05);
+  drawObservatoryProps();
+  drawInclinometerAndBeam();
+  drawDraggedWeight();
+  requestAnimationFrame(loop);
+}
+
+resize();
+loadLevel(0);
+requestAnimationFrame(loop);
