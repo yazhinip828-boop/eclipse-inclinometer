@@ -62,6 +62,13 @@ let cargoLoads = [];
 
 // Moving Solar Penumbra (sweeping shadow band)
 let penumbra = { x: 0, width: 110, speed: 0.0008 };
+
+// Interactive Observatory Switches
+const switches = [
+  { id: 'magLock', label: 'MAG LOCK', active: false, color: '#5ce1e6' },
+  { id: 'shield', label: 'SHIELD', active: false, color: '#ffcf5c' },
+  { id: 'gate', label: 'GATE', active: false, color: '#b8a5ff' }
+];
 const switchbackRamps = [
   // Normalized coordinates relative to center (W * 0.5, H * 0.34), steep zig-zag
   { x1: -190, y1: -120, x2: 140, y2: -55 },  // Steep right-down
@@ -290,6 +297,18 @@ canvas.addEventListener('click', (e) => {
     return;
   }
 
+  // Check interactive observatory switches on the floor
+  const swStartX = W * 0.5 - 110;
+  const swY = H * 0.87;
+  for (let i = 0; i < switches.length; i++) {
+    const sx = swStartX + i * 110;
+    if (Math.abs(mx - sx) < 44 && Math.abs(my - swY) < 20) {
+      switches[i].active = !switches[i].active;
+      sound.playPropClick();
+      return;
+    }
+  }
+
   // Check beam slots
   const slot = findNearestSlot(e.clientX, e.clientY);
   if (slot === null) return;
@@ -403,6 +422,11 @@ function resetCargo() {
 }
 
 function updateCargoPhysics() {
+  if (switches[0].active) {
+    // MAG LOCK engaged: cargo loads are clamped in place
+    for (const c of cargoLoads) c.vel = 0;
+    return;
+  }
   const minSlot = Math.min(...level.slots) - 0.15;
   const maxSlot = Math.max(...level.slots) + 0.15;
   const staticFriction = 0.06; // ~3.4 deg threshold before cargo starts sliding
@@ -445,9 +469,14 @@ function updateOrbPhysics() {
   const gx = Math.sin(platformAngle) * g;
   const gy = Math.cos(platformAngle) * g;
 
+  // Switchback Gate: safety bumper at the end of the top ramp when GATE is active
+  if (switches[2].active && orb.x > 130 && orb.y < -40 && orb.vx > 0) {
+    orb.vx *= -0.4;
+  }
+
   // Shadow drag when the orb rolls through the moving solar penumbra
   const orbWorldX = W * 0.5 + Math.cos(platformAngle) * orb.x - Math.sin(platformAngle) * orb.y;
-  const orbDamping = isInPenumbra(orbWorldX) ? 0.96 : 0.992;
+  const orbDamping = !switches[1].active && isInPenumbra(orbWorldX) ? 0.96 : 0.992;
 
   orb.vx = (orb.vx + gx) * orbDamping;
   orb.vy = (orb.vy + gy) * orbDamping;
@@ -556,7 +585,7 @@ function updatePhysics() {
 
   for (const [slot, w] of placedWeights.entries()) {
     const slotWorldX = pivot.x + Math.cos(angle) * (slot * slotSpacing);
-    const shadowed = w.charge && isInPenumbra(slotWorldX);
+    const shadowed = !switches[1].active && w.charge && isInPenumbra(slotWorldX);
     const effectiveMass = shadowed ? w.mass * 0.5 : w.mass;
     netTorque += effectiveMass * slot;
     inertia += effectiveMass * slot * slot * 0.4;
@@ -930,6 +959,36 @@ function drawDraggedWeight() {
   ctx.restore();
 }
 
+function drawSwitches() {
+  const swStartX = W * 0.5 - 110;
+  const swY = H * 0.87;
+
+  for (let i = 0; i < switches.length; i++) {
+    const sw = switches[i];
+    const sx = swStartX + i * 110;
+
+    ctx.fillStyle = sw.active ? 'rgba(212, 168, 83, 0.25)' : '#11192b';
+    ctx.strokeStyle = sw.active ? sw.color : 'rgba(212, 168, 83, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(sx - 44, swY - 16, 88, 32, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Indicator LED
+    ctx.fillStyle = sw.active ? sw.color : '#2b364d';
+    ctx.beginPath();
+    ctx.arc(sx - 28, swY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = sw.active ? '#ffffff' : '#8b9bb4';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(sw.label, sx + 6, swY);
+  }
+}
+
 function loop(time) {
   updatePenumbra(time);
   updatePhysics();
@@ -938,6 +997,7 @@ function loop(time) {
   drawSwitchbacksAndOrb();
   drawInclinometerAndBeam();
   drawPenumbra();
+  drawSwitches();
   drawDraggedWeight();
   requestAnimationFrame(loop);
 }
