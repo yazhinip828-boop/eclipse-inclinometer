@@ -319,20 +319,28 @@ function resetCargo() {
 }
 
 function updateCargoPhysics() {
-  const minSlot = Math.min(...level.slots) - 0.3;
-  const maxSlot = Math.max(...level.slots) + 0.3;
+  const minSlot = Math.min(...level.slots) - 0.15;
+  const maxSlot = Math.max(...level.slots) + 0.15;
+  const staticFriction = 0.06; // ~3.4 deg threshold before cargo starts sliding
 
   for (const c of cargoLoads) {
-    // Slide along the beam based on beam tilt
-    const slideAccel = Math.sin(angle) * 0.045;
-    c.vel = (c.vel + slideAccel) * 0.94;
-    c.pos += c.vel;
+    const slopeForce = Math.sin(angle);
 
-    // If a cargo load slides off the end of the beam, reset it
-    if (c.pos < minSlot || c.pos > maxSlot) {
-      sound.playRemove();
-      c.pos = c.id === 'c1' ? -1.5 : 1.5;
+    if (Math.abs(slopeForce) > staticFriction || Math.abs(c.vel) > 0.002) {
+      const netForce = slopeForce - Math.sign(slopeForce) * staticFriction * 0.5;
+      c.vel = (c.vel + netForce * 0.04) * 0.92;
+      c.pos += c.vel;
+    } else {
       c.vel = 0;
+    }
+
+    // Brass end-stop bumpers prevent cargo from tipping over the beam edges
+    if (c.pos < minSlot) {
+      c.pos = minSlot;
+      c.vel *= -0.25;
+    } else if (c.pos > maxSlot) {
+      c.pos = maxSlot;
+      c.vel *= -0.25;
     }
   }
 }
@@ -760,11 +768,17 @@ function drawInclinometerAndBeam() {
     }
   }
 
+  // Brass end-stop bumpers on beam ends
+  ctx.fillStyle = '#f2cf7e';
+  ctx.fillRect(-leftLen + 4, -14, 6, 14);
+  ctx.fillRect(rightLen - 10, -14, 6, 14);
+
   // Movable Cargo Loads on the beam
   for (const c of cargoLoads) {
     const cx = c.pos * slotSpacing;
+    const isSliding = Math.abs(c.vel) > 0.003;
     ctx.fillStyle = '#1b263b';
-    ctx.strokeStyle = c.color;
+    ctx.strokeStyle = isSliding ? '#ff7b54' : c.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(cx - 12, -30, 24, 22, 4);
