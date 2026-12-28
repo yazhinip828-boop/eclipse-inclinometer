@@ -118,12 +118,31 @@ function loadLevel(idx) {
     placedWeights.set(fw.slot, { ...fw, fixed: true });
   }
 
+  // Ensure each level has two charged nodes available in the tray
+  if (!level.availableWeights.some((w) => w.charge)) {
+    level.availableWeights.push(
+      { id: 'c_pos_1', mass: 1, label: '⚡+', charge: '+' },
+      { id: 'c_pos_2', mass: 1, label: '⚡+', charge: '+' }
+    );
+  }
+
   levelNumberEl.textContent = `LEVEL ${currentLevelIdx + 1} / ${LEVELS.length}`;
   levelTitleEl.textContent = level.title;
   hintBannerEl.innerHTML = level.hint;
   victoryOverlay.classList.add('hidden');
 
   renderTray();
+}
+
+function canPlaceOnRail(weight, targetSlot) {
+  if (!weight.charge) return true;
+  const targetRail = Math.sign(targetSlot);
+  for (const [slot, w] of placedWeights.entries()) {
+    if (w.charge === weight.charge && Math.sign(slot) === targetRail) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function getUsedWeightIds() {
@@ -207,10 +226,15 @@ window.addEventListener('pointerup', (e) => {
 
   const slot = findNearestSlot(e.clientX, e.clientY);
   if (slot !== null && !placedWeights.has(slot)) {
-    placedWeights.set(slot, { ...draggingWeight, fixed: false });
-    selectedWeightId = null;
-    sound.playPlace();
-    renderTray();
+    if (!canPlaceOnRail(draggingWeight, slot)) {
+      sound.playRemove();
+      hintBannerEl.textContent = 'Identical charged nodes cannot share the same rail!';
+    } else {
+      placedWeights.set(slot, { ...draggingWeight, fixed: false });
+      selectedWeightId = null;
+      sound.playPlace();
+      renderTray();
+    }
   }
 
   draggingWeight = null;
@@ -258,10 +282,15 @@ canvas.addEventListener('click', (e) => {
   if (selectedWeightId) {
     const w = level.availableWeights.find((item) => item.id === selectedWeightId);
     if (w) {
-      placedWeights.set(slot, { ...w, fixed: false });
-      selectedWeightId = null;
-      sound.playPlace();
-      renderTray();
+      if (!canPlaceOnRail(w, slot)) {
+        sound.playRemove();
+        hintBannerEl.textContent = 'Identical charged nodes cannot share the same rail!';
+      } else {
+        placedWeights.set(slot, { ...w, fixed: false });
+        selectedWeightId = null;
+        sound.playPlace();
+        renderTray();
+      }
     }
   }
 });
@@ -748,19 +777,27 @@ function drawInclinometerAndBeam() {
     ctx.textAlign = 'center';
     ctx.fillText(Math.abs(s).toString(), sx, 22);
 
-    // Placed weight
+    // Placed weight or charged node
     const w = placedWeights.get(s);
     if (w) {
       const r = 13 + w.mass * 2.2;
-      ctx.fillStyle = w.fixed ? '#6d4aff' : '#d4a853';
-      ctx.strokeStyle = w.fixed ? '#b8a5ff' : '#fff0c2';
+      if (w.charge) {
+        ctx.fillStyle = '#0f2537';
+        ctx.strokeStyle = '#5ce1e6';
+        ctx.shadowColor = '#5ce1e6';
+        ctx.shadowBlur = 10;
+      } else {
+        ctx.fillStyle = w.fixed ? '#6d4aff' : '#d4a853';
+        ctx.strokeStyle = w.fixed ? '#b8a5ff' : '#fff0c2';
+      }
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(sx, -r - 6, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.shadowBlur = 0;
 
-      ctx.fillStyle = '#070b14';
+      ctx.fillStyle = w.charge ? '#5ce1e6' : '#070b14';
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
