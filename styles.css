@@ -241,6 +241,34 @@ body {
   margin-bottom: 18px;
 }
 
+.help-card {
+  max-width: 460px;
+  text-align: left;
+}
+
+.help-card h2 {
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.help-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.help-list code {
+  background: rgba(212, 168, 83, 0.15);
+  color: var(--brass-bright);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
 .overlay-stats {
   display: flex;
   justify-content: center;

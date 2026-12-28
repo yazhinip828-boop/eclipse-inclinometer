@@ -17,6 +17,9 @@ const statWeightsEl = document.getElementById('stat-weights');
 const btnPrev = document.getElementById('btn-prev-level');
 const btnNext = document.getElementById('btn-next-level');
 const btnReset = document.getElementById('btn-reset');
+const btnHelp = document.getElementById('btn-help');
+const btnCloseHelp = document.getElementById('btn-close-help');
+const helpOverlay = document.getElementById('help-overlay');
 const btnMute = document.getElementById('btn-mute');
 const btnContinue = document.getElementById('btn-next-continue');
 const platformSlider = document.getElementById('platform-slider');
@@ -357,6 +360,8 @@ btnReset.addEventListener('click', () => {
   sound.playRemove();
   loadLevel(currentLevelIdx);
 });
+btnHelp.addEventListener('click', () => helpOverlay.classList.remove('hidden'));
+btnCloseHelp.addEventListener('click', () => helpOverlay.classList.add('hidden'));
 btnMute.addEventListener('click', () => {
   const muted = sound.toggleMute();
   btnMute.textContent = muted ? '🔇' : '🔊';

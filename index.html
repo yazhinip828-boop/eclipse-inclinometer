@@ -31,6 +31,7 @@
           <span class="readout-label">TILT</span>
           <span id="tilt-value">0.0°</span>
         </div>
+        <button id="btn-help" class="action-btn" title="Gameplay Instructions">? Guide</button>
         <button id="btn-reset" class="action-btn" title="Reset Weights">↺ Reset</button>
         <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
       </div>
@@ -41,6 +42,19 @@
 
       <div id="hint-banner" class="hint-banner">
         Drag brass weights onto the beam slots to achieve <strong>0.0°</strong> eclipse alignment.
+      </div>
+
+      <div id="help-overlay" class="overlay hidden">
+        <div class="overlay-card help-card">
+          <h2>Observatory Guide &amp; Objectives</h2>
+          <ul class="help-list">
+            <li><strong>Primary Objective:</strong> Balance the brass beam near <strong>0.0°</strong> until the eclipse alignment ring locks.</li>
+            <li><strong>Weights &amp; Charged Nodes:</strong> Drag or click weights onto beam slots. Identical charged nodes (<code>⚡+</code>) cannot share the same rail.</li>
+            <li><strong>Platform Inclinometer:</strong> Use the slider or <code>←</code> / <code>→</code> keys to tilt the platform and guide the rolling orb down the steep switchbacks.</li>
+            <li><strong>Cargo &amp; Switches:</strong> Keep sliding cargo balanced, or toggle <strong>MAG LOCK</strong>, <strong>SHIELD</strong>, and <strong>GATE</strong> to overcome pendulums, solar barriers, and moving penumbras.</li>
+          </ul>
+          <button id="btn-close-help" class="primary-btn">Got It</button>
+        </div>
       </div>
 
       <div id="victory-overlay" class="overlay hidden">
