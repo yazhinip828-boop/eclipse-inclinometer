@@ -53,6 +53,9 @@ let lastAlignTick = 0;
 
 // Steep Switchback Path & Rolling Orb State
 let orb = { x: 0, y: 0, vx: 0, vy: 0, r: 9, onRamp: -1, goalReached: false };
+
+// Movable Cargo Loads on the balance beam (slide when beam tilts!)
+let cargoLoads = [];
 const switchbackRamps = [
   // Normalized coordinates relative to center (W * 0.5, H * 0.34), steep zig-zag
   { x1: -190, y1: -120, x2: 140, y2: -55 },  // Steep right-down
@@ -109,6 +112,7 @@ function loadLevel(idx) {
   angularVel = 0;
   setPlatformAngle(0);
   resetOrb();
+  resetCargo();
 
   for (const fw of level.fixedWeights) {
     placedWeights.set(fw.slot, { ...fw, fixed: true });
@@ -307,6 +311,32 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+function resetCargo() {
+  cargoLoads = [
+    { id: 'c1', pos: -1.5, vel: 0, mass: 1.5, label: '☉', color: '#ffcf5c' },
+    { id: 'c2', pos: 1.5, vel: 0, mass: 1.5, label: '☽', color: '#5ce1e6' }
+  ];
+}
+
+function updateCargoPhysics() {
+  const minSlot = Math.min(...level.slots) - 0.3;
+  const maxSlot = Math.max(...level.slots) + 0.3;
+
+  for (const c of cargoLoads) {
+    // Slide along the beam based on beam tilt
+    const slideAccel = Math.sin(angle) * 0.045;
+    c.vel = (c.vel + slideAccel) * 0.94;
+    c.pos += c.vel;
+
+    // If a cargo load slides off the end of the beam, reset it
+    if (c.pos < minSlot || c.pos > maxSlot) {
+      sound.playRemove();
+      c.pos = c.id === 'c1' ? -1.5 : 1.5;
+      c.vel = 0;
+    }
+  }
+}
+
 function resetOrb() {
   orb.x = switchbackRamps[0].x1 + 16;
   orb.y = switchbackRamps[0].y1 - 14;
@@ -433,6 +463,11 @@ function updatePhysics() {
     inertia += w.mass * slot * slot * 0.4;
   }
 
+  for (const c of cargoLoads) {
+    netTorque += c.mass * c.pos;
+    inertia += c.mass * c.pos * c.pos * 0.4;
+  }
+
   // Restorative spring from the inclinometer pivot toward the controllable platform angle
   const relativeAngle = angle - platformAngle;
   const angularAccel = (netTorque * GRAVITY) / (inertia * 0.08) - relativeAngle * 0.0022;
@@ -474,6 +509,7 @@ function updatePhysics() {
 
   astrolabeAngle += astrolabeSpeed;
   if (telescopePulse > 0) telescopePulse = Math.max(0, telescopePulse - 0.02);
+  updateCargoPhysics();
   updateOrbPhysics();
 }
 
@@ -722,6 +758,24 @@ function drawInclinometerAndBeam() {
       ctx.textBaseline = 'middle';
       ctx.fillText(w.label, sx, -r - 6);
     }
+  }
+
+  // Movable Cargo Loads on the beam
+  for (const c of cargoLoads) {
+    const cx = c.pos * slotSpacing;
+    ctx.fillStyle = '#1b263b';
+    ctx.strokeStyle = c.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, -30, 24, 22, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = c.color;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(c.label, cx, -19);
   }
 
   ctx.restore();
