@@ -51,6 +51,9 @@ let alignProgress = 0; // 0 to 1
 let levelCleared = false;
 let lastAlignTick = 0;
 
+// Level 1 Tutorial State (0 = place weight, 1 = adjust inclinometer, 2 = hold balance)
+let tutorialStep = 0;
+
 // Steep Switchback Path & Rolling Orb State
 let orb = { x: 0, y: 0, vx: 0, vy: 0, r: 9, onRamp: -1, goalReached: false };
 
@@ -131,10 +134,25 @@ function loadLevel(idx) {
 
   levelNumberEl.textContent = `LEVEL ${currentLevelIdx + 1} / ${LEVELS.length}`;
   levelTitleEl.textContent = level.title;
-  hintBannerEl.innerHTML = level.hint;
+  tutorialStep = 0;
+  updateTutorialHint();
   victoryOverlay.classList.add('hidden');
 
   renderTray();
+}
+
+function updateTutorialHint() {
+  if (currentLevelIdx !== 0) {
+    hintBannerEl.innerHTML = level.hint;
+    return;
+  }
+  if (tutorialStep === 0) {
+    hintBannerEl.innerHTML = '<strong>Tutorial 1/3:</strong> Drag or click the <strong>2kg</strong> weight onto slot <strong>+2</strong> on the right.';
+  } else if (tutorialStep === 1) {
+    hintBannerEl.innerHTML = '<strong>Tutorial 2/3:</strong> Adjust the <strong>Platform Inclinometer</strong> slider (or <strong>← / →</strong> keys) to fine-tune.';
+  } else {
+    hintBannerEl.innerHTML = '<strong>Tutorial 3/3:</strong> Hold the tilt near <strong>0.0°</strong> until the eclipse ring locks!';
+  }
 }
 
 function canPlaceOnRail(weight, targetSlot) {
@@ -236,6 +254,10 @@ window.addEventListener('pointerup', (e) => {
       placedWeights.set(slot, { ...draggingWeight, fixed: false });
       selectedWeightId = null;
       sound.playPlace();
+      if (currentLevelIdx === 0 && tutorialStep === 0) {
+        tutorialStep = 1;
+        updateTutorialHint();
+      }
       renderTray();
     }
   }
@@ -292,6 +314,10 @@ canvas.addEventListener('click', (e) => {
         placedWeights.set(slot, { ...w, fixed: false });
         selectedWeightId = null;
         sound.playPlace();
+        if (currentLevelIdx === 0 && tutorialStep === 0) {
+          tutorialStep = 1;
+          updateTutorialHint();
+        }
         renderTray();
       }
     }
@@ -316,6 +342,10 @@ function setPlatformAngle(deg) {
   platformAngle = (platformAngleDeg * Math.PI) / 180;
   platformSlider.value = platformAngleDeg;
   platformAngleReadout.textContent = `${platformAngleDeg >= 0 ? '+' : ''}${platformAngleDeg.toFixed(1)}°`;
+  if (currentLevelIdx === 0 && tutorialStep === 1 && Math.abs(deg) > 0.1) {
+    tutorialStep = 2;
+    updateTutorialHint();
+  }
 }
 
 platformSlider.addEventListener('input', (e) => {
@@ -795,11 +825,12 @@ function drawInclinometerAndBeam() {
     const isHovered = hoveredSlot === s;
 
     // Slot notch
-    ctx.fillStyle = isHovered ? '#5ce1e6' : '#0b101d';
-    ctx.strokeStyle = isHovered ? '#5ce1e6' : '#f2cf7e';
-    ctx.lineWidth = 1.5;
+    const isTutorialTarget = currentLevelIdx === 0 && tutorialStep === 0 && s === 2;
+    ctx.fillStyle = isHovered || isTutorialTarget ? '#5ce1e6' : '#0b101d';
+    ctx.strokeStyle = isHovered || isTutorialTarget ? '#5ce1e6' : '#f2cf7e';
+    ctx.lineWidth = isTutorialTarget ? 2.5 : 1.5;
     ctx.beginPath();
-    ctx.arc(sx, 0, isHovered ? 7 : 5, 0, Math.PI * 2);
+    ctx.arc(sx, 0, isHovered || isTutorialTarget ? 8 : 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
