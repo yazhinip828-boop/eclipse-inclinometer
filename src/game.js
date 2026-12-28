@@ -1045,6 +1045,44 @@ function drawSwitches() {
   }
 }
 
+function drawBalanceIndicator() {
+  const bx = W * 0.5;
+  const by = H * 0.77;
+  const barW = 160;
+  const relativeDeg = ((angle - platformAngle) * 180) / Math.PI;
+  const isBalanced = Math.abs(relativeDeg) <= level.toleranceDeg;
+
+  // Spirit-level bar background
+  ctx.fillStyle = 'rgba(9, 14, 26, 0.85)';
+  ctx.strokeStyle = isBalanced ? '#ffcf5c' : 'rgba(212, 168, 83, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(bx - barW / 2, by - 12, barW, 24, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Center target zone
+  ctx.fillStyle = 'rgba(92, 225, 230, 0.2)';
+  ctx.fillRect(bx - 12, by - 10, 24, 20);
+
+  // Moving balance bubble
+  const offset = Math.max(-1, Math.min(1, relativeDeg / 15)) * (barW / 2 - 14);
+  ctx.fillStyle = isBalanced ? '#ffcf5c' : '#5ce1e6';
+  ctx.beginPath();
+  ctx.arc(bx + offset, by, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Platform angle readout label
+  ctx.fillStyle = '#f2cf7e';
+  ctx.font = 'bold 11px Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    `PLATFORM: ${platformAngleDeg >= 0 ? '+' : ''}${platformAngleDeg.toFixed(1)}°`,
+    bx,
+    by - 20
+  );
+}
+
 function loop(time) {
   for (const p of pendulums) {
     p.angle = Math.sin(time * p.speed + p.phase) * 0.75;
@@ -1058,6 +1096,7 @@ function loop(time) {
   drawSwitchbacksAndOrb();
   drawInclinometerAndBeam();
   drawPenumbra();
+  drawBalanceIndicator();
   drawSwitches();
   drawDraggedWeight();
   requestAnimationFrame(loop);
