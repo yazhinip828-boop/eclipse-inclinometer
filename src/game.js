@@ -396,12 +396,24 @@ btnTiltRight.addEventListener('click', () => {
   setPlatformAngle(platformAngleDeg + 1);
 });
 
+const keysPressed = new Set();
+
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-    setPlatformAngle(platformAngleDeg - 0.5);
-  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-    setPlatformAngle(platformAngleDeg + 0.5);
+  keysPressed.add(e.key);
+  if (e.key === 'r' || e.key === 'R') {
+    sound.playRemove();
+    loadLevel(currentLevelIdx);
+  } else if (e.key === 'h' || e.key === 'H' || e.key === '?') {
+    helpOverlay.classList.toggle('hidden');
+  } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+    const idx = parseInt(e.key, 10) - 1;
+    switches[idx].active = !switches[idx].active;
+    sound.playPropClick();
   }
+});
+
+window.addEventListener('keyup', (e) => {
+  keysPressed.delete(e.key);
 });
 
 function isInPenumbra(worldX) {
@@ -1089,6 +1101,13 @@ function drawBalanceIndicator() {
 }
 
 function loop(time) {
+  if (keysPressed.has('ArrowLeft') || keysPressed.has('a') || keysPressed.has('A')) {
+    setPlatformAngle(platformAngleDeg - 0.35);
+  }
+  if (keysPressed.has('ArrowRight') || keysPressed.has('d') || keysPressed.has('D')) {
+    setPlatformAngle(platformAngleDeg + 0.35);
+  }
+
   for (const p of pendulums) {
     p.angle = Math.sin(time * p.speed + p.phase) * 0.75;
   }
